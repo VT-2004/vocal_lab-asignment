@@ -1,0 +1,37 @@
+table:
+  name: workflow_runs
+  schema: public
+object_relationships:
+  - name: workflow
+    using:
+      foreign_key_constraint_on: workflow_id
+  - name: organization
+    using:
+      foreign_key_constraint_on: org_id
+array_relationships:
+  - name: step_runs
+    using:
+      foreign_key_constraint_on:
+        column: workflow_run_id
+        table:
+          name: step_runs
+          schema: public
+select_permissions:
+  - role: user
+    permission:
+      columns: "*"
+      filter:
+        _exists:
+          _table: { schema: public, name: org_members }
+          _where:
+            _and:
+              - org_id: { _eq: org_id }
+              - user_id: { _eq: X-Hasura-User-Id }
+      allow_aggregations: true
+# Deliberately NO insert/update/delete permission for role "user".
+# workflow_runs are only ever created/mutated by the Action handler
+# service using the Hasura admin secret. This is what makes the
+# viewer-can't-trigger and cross-org-can't-touch guarantees airtight:
+# there is no GraphQL mutation path into this table for end users at all,
+# so there's nothing to exploit by guessing IDs — reads are still
+# org-scoped above, but writes don't exist for this role, period.

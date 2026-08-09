@@ -1,0 +1,17 @@
+{
+  "name": "agent-workflow-action-handler",
+  "version": "1.0.0",
+  "description": "Hasura Action handler + event/cron webhook receiver for the AI Agent Workflow Builder",
+  "main": "src/index.js",
+  "type": "commonjs",
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "node --watch src/index.js"
+  },
+  "dependencies": {
+    "express": "^4.19.2",
+    "node-fetch": "^2.7.0",
+    "dotenv": "^16.4.5",
+    "cron-parser": "^4.9.0"
+  }
+}

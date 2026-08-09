@@ -1,0 +1,38 @@
+table:
+  name: orders
+  schema: public
+select_permissions:
+  - role: user
+    permission:
+      columns: "*"
+      filter:
+        _exists:
+          _table: { schema: public, name: org_members }
+          _where:
+            _and:
+              - org_id: { _eq: org_id }
+              - user_id: { _eq: X-Hasura-User-Id }
+# Insert is admin-secret only: rows land here either via the Action
+# handler's db_write step, or via an external system posting a "new
+# order" for the database_event trigger demo (through a thin authenticated
+# endpoint on the Action handler, not directly via GraphQL from a browser).
+event_triggers:
+  - name: orders_database_event_trigger
+    definition:
+      enable_manual: false
+      insert:
+        columns: "*"
+      filter: {}
+    retry_conf:
+      num_retries: 3
+      interval_sec: 5
+      timeout_sec: 30
+    webhook: "{{ACTION_HANDLER_URL}}/events/database-event"
+    headers:
+      - name: x-hasura-admin-secret
+        value_from_env: HASURA_GRAPHQL_ADMIN_SECRET
+    # Demo of the "database_event" trigger type: a new row in `orders`
+    # (inserted by an external system) causes the handler to look up
+    # workflow_triggers where type='database_event' and
+    # config->>'table' = 'orders' for that org, and internally call
+    # triggerWorkflowRun for each match.

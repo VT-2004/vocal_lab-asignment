@@ -1,0 +1,20 @@
+- name: scheduled_workflow_dispatcher
+  webhook: "{{ACTION_HANDLER_URL}}/scheduled/dispatch"
+  schedule: "*/5 * * * *"
+  include_in_metadata: true
+  payload: {}
+  retry_conf:
+    num_retries: 2
+    timeout_seconds: 60
+    tolerance_seconds: 21600
+  headers:
+    - name: x-hasura-admin-secret
+      value_from_env: HASURA_GRAPHQL_ADMIN_SECRET
+    - name: x-scheduler-secret
+      value_from_env: SCHEDULER_SECRET
+  comment: >
+    Runs every 5 minutes. The handler reads workflow_triggers where
+    type='scheduled', evaluates each row's cron expression in config.cron
+    against "has this fired since last tick", and calls
+    triggerWorkflowRun for any that are due. This is the "Scheduled —
+    cron-based, via a scheduled function" trigger type.

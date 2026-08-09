@@ -1,0 +1,90 @@
+table:
+  name: workflows
+  schema: public
+object_relationships:
+  - name: organization
+    using:
+      foreign_key_constraint_on: org_id
+array_relationships:
+  - name: steps
+    using:
+      foreign_key_constraint_on:
+        column: workflow_id
+        table:
+          name: workflow_steps
+          schema: public
+  - name: triggers
+    using:
+      foreign_key_constraint_on:
+        column: workflow_id
+        table:
+          name: workflow_triggers
+          schema: public
+  - name: runs
+    using:
+      foreign_key_constraint_on:
+        column: workflow_id
+        table:
+          name: workflow_runs
+          schema: public
+select_permissions:
+  # any member of the org (owner/editor/viewer) can SEE workflows
+  - role: user
+    permission:
+      columns: "*"
+      filter:
+        _exists:
+          _table: { schema: public, name: org_members }
+          _where:
+            _and:
+              - user_id: { _eq: X-Hasura-User-Id }
+              - org_id: { _eq: org_id }
+      allow_aggregations: true
+insert_permissions:
+  # only owner/editor can create workflows
+  - role: user
+    permission:
+      check:
+        _exists:
+          _table: { schema: public, name: org_members }
+          _where:
+            _and:
+              - user_id: { _eq: X-Hasura-User-Id }
+              - org_id: { _eq: org_id }
+              - role: { _in: [owner, editor] }
+      columns:
+        - org_id
+        - name
+        - description
+        - is_active
+        - created_by
+      set:
+        created_by: x-hasura-User-Id
+update_permissions:
+  - role: user
+    permission:
+      columns:
+        - name
+        - description
+        - is_active
+      filter:
+        _exists:
+          _table: { schema: public, name: org_members }
+          _where:
+            _and:
+              - user_id: { _eq: X-Hasura-User-Id }
+              - org_id: { _eq: org_id }
+              - role: { _in: [owner, editor] }
+      check: null
+delete_permissions:
+  # only owner can delete a workflow entirely
+  - role: user
+    permission:
+      filter:
+        _exists:
+          _table: { schema: public, name: org_members }
+          _where:
+            _and:
+              - user_id: { _eq: X-Hasura-User-Id }
+              - org_id: { _eq: org_id }
+              - role: { _eq: owner }

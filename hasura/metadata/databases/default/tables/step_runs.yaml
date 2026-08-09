@@ -1,0 +1,53 @@
+table:
+  name: step_runs
+  schema: public
+object_relationships:
+  - name: workflow_run
+    using:
+      foreign_key_constraint_on: workflow_run_id
+  - name: workflow_step
+    using:
+      foreign_key_constraint_on: workflow_step_id
+select_permissions:
+  - role: user
+    permission:
+      columns: "*"
+      filter:
+        _exists:
+          _table: { schema: public, name: workflow_runs }
+          _where:
+            _and:
+              - id: { _eq: workflow_run_id }
+              - _exists:
+                  _table: { schema: public, name: org_members }
+                  _where:
+                    _and:
+                      - org_id: { _eq: org_id }
+                      - user_id: { _eq: X-Hasura-User-Id }
+# No insert/update/delete for role "user" — same reasoning as workflow_runs.
+# The approval_gate "clear" action is NOT a direct row update by design:
+# it goes through the approveStep Action so the approver's role can be
+# checked at the moment of the decision (a DB permission can only see
+# "is this row updatable", not "is this specific person allowed to
+# unblock this specific paused run right now" — that needs code).
+event_triggers:
+  - name: step_runs_notify_dispatch
+    definition:
+      enable_manual: false
+      insert:
+        columns: "*"
+      update:
+        columns: [status]
+      filter: {}
+    retry_conf:
+      num_retries: 3
+      interval_sec: 5
+      timeout_sec: 30
+    webhook: "{{ACTION_HANDLER_URL}}/events/notify"
+    headers:
+      - name: x-hasura-admin-secret
+        value_from_env: HASURA_GRAPHQL_ADMIN_SECRET
+    # Handler checks the row's workflow_step.type; only acts when it's
+    # 'notify' and status just became 'succeeded' — everything else is a
+    # no-op. This is how the "notify" step type is implemented as an
+    # Event Trigger rather than inline code in the run engine.

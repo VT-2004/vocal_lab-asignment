@@ -1,0 +1,97 @@
+table:
+  name: workflow_steps
+  schema: public
+object_relationships:
+  - name: workflow
+    using:
+      foreign_key_constraint_on: workflow_id
+select_permissions:
+  - role: user
+    permission:
+      columns: "*"
+      filter:
+        _exists:
+          _table: { schema: public, name: workflows }
+          _where:
+            _and:
+              - id: { _eq: workflow_id }
+              - _exists:
+                  _table: { schema: public, name: org_members }
+                  _where:
+                    _and:
+                      - org_id: { _eq: org_id }
+                      - user_id: { _eq: X-Hasura-User-Id }
+insert_permissions:
+  # Layer 1: caller must be owner/editor in the workflow's org.
+  # Layer 2: db_write and notify steps additionally require owner
+  # (webhook is a *trigger* type, gated in workflow_triggers.yaml).
+  - role: user
+    permission:
+      check:
+        _and:
+          - _exists:
+              _table: { schema: public, name: workflows }
+              _where:
+                _and:
+                  - id: { _eq: workflow_id }
+                  - _exists:
+                      _table: { schema: public, name: org_members }
+                      _where:
+                        _and:
+                          - org_id: { _eq: org_id }
+                          - user_id: { _eq: X-Hasura-User-Id }
+                          - role: { _in: [owner, editor] }
+          - _or:
+              - type: { _nin: [db_write, notify] }
+              - _exists:
+                  _table: { schema: public, name: workflows }
+                  _where:
+                    _and:
+                      - id: { _eq: workflow_id }
+                      - _exists:
+                          _table: { schema: public, name: org_members }
+                          _where:
+                            _and:
+                              - org_id: { _eq: org_id }
+                              - user_id: { _eq: X-Hasura-User-Id }
+                              - role: { _eq: owner }
+      columns:
+        - workflow_id
+        - step_order
+        - type
+        - name
+        - config
+update_permissions:
+  - role: user
+    permission:
+      columns: [step_order, name, config]
+      filter:
+        _exists:
+          _table: { schema: public, name: workflows }
+          _where:
+            _and:
+              - id: { _eq: workflow_id }
+              - _exists:
+                  _table: { schema: public, name: org_members }
+                  _where:
+                    _and:
+                      - org_id: { _eq: org_id }
+                      - user_id: { _eq: X-Hasura-User-Id }
+                      - role: { _in: [owner, editor] }
+      check: null
+delete_permissions:
+  - role: user
+    permission:
+      filter:
+        _exists:
+          _table: { schema: public, name: workflows }
+          _where:
+            _and:
+              - id: { _eq: workflow_id }
+              - _exists:
+                  _table: { schema: public, name: org_members }
+                  _where:
+                    _and:
+                      - org_id: { _eq: org_id }
+                      - user_id: { _eq: X-Hasura-User-Id }
+                      - role: { _in: [owner, editor] }
