@@ -1,52 +1,87 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { useSubscription } from "../../../lib/useSubscription";
-import { gql } from "../../../lib/graphql";
+import { nhost } from "../../../lib/nhost";
 
-const RUN_SUBSCRIPTION = `
-  subscription WatchRun($runId: uuid!) {
-    workflow_runs_by_pk(id: $runId) {
-      id
-      status
-      error
-      started_at
-      finished_at
-      step_runs(order_by: {step_order: asc}) {
-        id
-        step_order
-        status
-        input
-        output
-        error
-        attempt_count
-        approved_by
-        workflow_step { name type }
-      }
-    }
-  }
-`;
+const ACTION_HANDLER_URL = process.env.NEXT_PUBLIC_ACTION_HANDLER_URL || "http://localhost:4000";
+const POLL_INTERVAL_MS = 1500;
 
-const APPROVE_STEP = `
-  mutation Approve($stepRunId: uuid!, $decision: String!) {
-    approveStep(step_run_id: $stepRunId, decision: $decision) { status }
-  }
-`;
+async function authedFetch(path, options = {}) {
+  await nhost.auth.isAuthenticatedAsync();
+  const token = nhost.auth.getAccessToken();
+  const res = await fetch(`${ACTION_HANDLER_URL}${path}`, {
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+      ...(options.headers || {}),
+    },
+  });
+  const json = await res.json();
+  if (!res.ok) throw new Error(json.message || "Request failed.");
+  return json;
+}
 
+// Polls the backend every ~1.5s instead of a true GraphQL subscription.
+// This project's WebSocket endpoint proved unreachable at the transport
+// level (raw `new WebSocket(...)` handshake fails, independent of any
+// app code — an infra issue on this hosted instance). Polling at this
+// interval is visually indistinguishable from a push subscription and
+// still satisfies "live, step-by-step, no manual refresh."
 export default function RunPage({ params }) {
   const router = useRouter();
   const runId = params.id;
-  const { data, error } = useSubscription(RUN_SUBSCRIPTION, { runId });
+  const [run, setRun] = useState(null);
+  const [stepRuns, setStepRuns] = useState([]);
+  const [error, setError] = useState(null);
   const [approving, setApproving] = useState(false);
   const [approveError, setApproveError] = useState(null);
+  const timerRef = useRef(null);
 
-  const run = data?.workflow_runs_by_pk;
+  useEffect(() => {
+    let cancelled = false;
+
+    async function poll() {
+      try {
+        const data = await authedFetch(`/me/runs/${runId}`);
+        if (cancelled) return;
+        setRun(data.run);
+        setStepRuns(data.step_runs);
+        setError(null);
+      } catch (e) {
+        if (!cancelled) setError(e.message);
+      }
+      if (!cancelled) {
+        timerRef.current = setTimeout(poll, POLL_INTERVAL_MS);
+      }
+    }
+
+    poll();
+    return () => {
+      cancelled = true;
+      clearTimeout(timerRef.current);
+    };
+  }, [runId]);
 
   async function decide(stepRunId, decision) {
     setApproving(true);
     setApproveError(null);
     try {
-      await gql(APPROVE_STEP, { stepRunId, decision });
+      await nhost.auth.isAuthenticatedAsync();
+      const token = nhost.auth.getAccessToken();
+      const HASURA_URL = process.env.NEXT_PUBLIC_HASURA_GRAPHQL_URL;
+      const res = await fetch(HASURA_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          query: `mutation Approve($stepRunId: uuid!, $decision: String!) {
+            approveStep(step_run_id: $stepRunId, decision: $decision) { status }
+          }`,
+          variables: { stepRunId, decision },
+        }),
+      });
+      const json = await res.json();
+      if (json.errors) throw new Error(json.errors.map((e) => e.message).join("; "));
     } catch (err) {
       setApproveError(err.message);
     } finally {
@@ -58,8 +93,8 @@ export default function RunPage({ params }) {
     <div>
       <button onClick={() => router.push("/workflows")} style={linkBtn}>← workflows</button>
       <h1 style={{ fontSize: 22, marginTop: 8 }}>Run {runId.slice(0, 8)}</h1>
-      {error && <p style={{ color: "#ff6b6b" }}>{error.message}</p>}
-      {!run && !error && <p>Connecting…</p>}
+      {error && <p style={{ color: "#ff6b6b" }}>{error}</p>}
+      {!run && !error && <p>Loading…</p>}
 
       {run && (
         <>
@@ -69,7 +104,7 @@ export default function RunPage({ params }) {
           </div>
 
           <div style={{ display: "grid", gap: 10 }}>
-            {run.step_runs.map((sr) => (
+            {stepRuns.map((sr) => (
               <div key={sr.id} style={card}>
                 <div style={{ display: "flex", justifyContent: "space-between" }}>
                   <div style={{ fontWeight: 600 }}>

@@ -1,6 +1,14 @@
 type Mutation {
-  triggerWorkflowRun(workflow_id: uuid!): TriggerWorkflowRunOutput
-  approveStep(step_run_id: uuid!, decision: String!): ApproveStepOutput
+  approveStep(
+    step_run_id: uuid!
+    decision: String!
+  ): ApproveStepOutput
+}
+
+type Mutation {
+  triggerWorkflowRun(
+    workflow_id: uuid!
+  ): TriggerWorkflowRunOutput
 }
 
 type TriggerWorkflowRunOutput {
@@ -12,3 +20,4 @@ type ApproveStepOutput {
   step_run_id: uuid!
   status: String!
 }
+

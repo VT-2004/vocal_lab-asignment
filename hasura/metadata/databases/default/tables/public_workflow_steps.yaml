@@ -1,0 +1,145 @@
+table:
+  name: workflow_steps
+  schema: public
+object_relationships:
+  - name: workflow
+    using:
+      foreign_key_constraint_on: workflow_id
+insert_permissions:
+  - role: user
+    permission:
+      check:
+        _and:
+          - _exists:
+              _table:
+                name: workflows
+                schema: public
+              _where:
+                _and:
+                  - id:
+                      _eq: workflow_id
+                  - _exists:
+                      _table:
+                        name: org_members
+                        schema: public
+                      _where:
+                        _and:
+                          - org_id:
+                              _ceq: org_id
+                          - user_id:
+                              _eq: X-Hasura-User-Id
+                          - role:
+                              _in:
+                                - owner
+                                - editor
+          - _or:
+              - type:
+                  _nin:
+                    - db_write
+                    - notify
+              - _exists:
+                  _table:
+                    name: workflows
+                    schema: public
+                  _where:
+                    _and:
+                      - id:
+                          _eq: workflow_id
+                      - _exists:
+                          _table:
+                            name: org_members
+                            schema: public
+                          _where:
+                            _and:
+                              - org_id:
+                                  _ceq: org_id
+                              - user_id:
+                                  _eq: X-Hasura-User-Id
+                              - role:
+                                  _eq: owner
+      columns:
+        - workflow_id
+        - step_order
+        - type
+        - name
+        - config
+select_permissions:
+  - role: user
+    permission:
+      columns: '*'
+      filter:
+        _exists:
+          _table:
+            name: workflows
+            schema: public
+          _where:
+            _and:
+              - id:
+                  _eq: workflow_id
+              - _exists:
+                  _table:
+                    name: org_members
+                    schema: public
+                  _where:
+                    _and:
+                      - org_id:
+                          _ceq: org_id
+                      - user_id:
+                          _eq: X-Hasura-User-Id
+update_permissions:
+  - role: user
+    permission:
+      columns:
+        - step_order
+        - name
+        - config
+      filter:
+        _exists:
+          _table:
+            name: workflows
+            schema: public
+          _where:
+            _and:
+              - id:
+                  _eq: workflow_id
+              - _exists:
+                  _table:
+                    name: org_members
+                    schema: public
+                  _where:
+                    _and:
+                      - org_id:
+                          _ceq: org_id
+                      - user_id:
+                          _eq: X-Hasura-User-Id
+                      - role:
+                          _in:
+                            - owner
+                            - editor
+      check: null
+delete_permissions:
+  - role: user
+    permission:
+      filter:
+        _exists:
+          _table:
+            name: workflows
+            schema: public
+          _where:
+            _and:
+              - id:
+                  _eq: workflow_id
+              - _exists:
+                  _table:
+                    name: org_members
+                    schema: public
+                  _where:
+                    _and:
+                      - org_id:
+                          _ceq: org_id
+                      - user_id:
+                          _eq: X-Hasura-User-Id
+                      - role:
+                          _in:
+                            - owner
+                            - editor

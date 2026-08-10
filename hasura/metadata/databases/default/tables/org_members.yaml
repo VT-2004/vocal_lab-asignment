@@ -18,34 +18,17 @@ select_permissions:
         - role
         - created_at
       filter:
-        _exists:
-          _table:
-            schema: public
-            name: org_members
-          _where:
-            _and:
-              - user_id:
-                  _eq: X-Hasura-User-Id
-              - org_id:
-                  _eq: org_id
-# Only an owner in the SAME org can add/change/remove members. This is the
-# clearest example of Layer 1 (role) + org-scoping combined: the _exists
-# check walks back through org_members itself to confirm the caller has
-# role=owner in the exact org_id of the row being written.
+        user_id:
+          _eq: X-Hasura-User-Id
 insert_permissions:
   - role: user
     permission:
       check:
-        _exists:
-          _table:
-            schema: public
-            name: org_members
-          _where:
+        organization:
+          members:
             _and:
               - user_id:
                   _eq: X-Hasura-User-Id
-              - org_id:
-                  _eq: org_id
               - role:
                   _eq: owner
       columns:
@@ -58,16 +41,11 @@ update_permissions:
       columns:
         - role
       filter:
-        _exists:
-          _table:
-            schema: public
-            name: org_members
-          _where:
+        organization:
+          members:
             _and:
               - user_id:
                   _eq: X-Hasura-User-Id
-              - org_id:
-                  _eq: org_id
               - role:
                   _eq: owner
       check: null
@@ -75,15 +53,10 @@ delete_permissions:
   - role: user
     permission:
       filter:
-        _exists:
-          _table:
-            schema: public
-            name: org_members
-          _where:
+        organization:
+          members:
             _and:
               - user_id:
                   _eq: X-Hasura-User-Id
-              - org_id:
-                  _eq: org_id
               - role:
                   _eq: owner

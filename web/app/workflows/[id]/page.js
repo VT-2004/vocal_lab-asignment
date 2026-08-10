@@ -1,32 +1,10 @@
 "use client";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { nhost } from "../../../lib/nhost";
 import { gql } from "../../../lib/graphql";
 
-const GET_WORKFLOW = `
-  query GetWorkflow($id: uuid!) {
-    workflows_by_pk(id: $id) {
-      id
-      name
-      org_id
-      steps(order_by: {step_order: asc}) { id step_order type name config }
-      triggers { id type config is_enabled }
-      organization { quota_used quota_allowed }
-    }
-  }
-`;
-
-const ADD_STEP = `
-  mutation AddStep($workflowId: uuid!, $order: Int!, $type: step_type!, $name: String!, $config: jsonb!) {
-    insert_workflow_steps_one(object: {workflow_id: $workflowId, step_order: $order, type: $type, name: $name, config: $config}) { id }
-  }
-`;
-
-const ADD_TRIGGER = `
-  mutation AddTrigger($workflowId: uuid!, $type: trigger_type!, $config: jsonb!) {
-    insert_workflow_triggers_one(object: {workflow_id: $workflowId, type: $type, config: $config}) { id }
-  }
-`;
+const ACTION_HANDLER_URL = process.env.NEXT_PUBLIC_ACTION_HANDLER_URL || "http://localhost:4000";
 
 const TRIGGER_RUN = `
   mutation TriggerRun($workflowId: uuid!) {
@@ -37,11 +15,30 @@ const TRIGGER_RUN = `
 const STEP_TYPES = ["llm_call", "http_request", "db_write", "notify", "conditional_branch", "approval_gate"];
 const TRIGGER_TYPES = ["manual", "webhook", "scheduled", "database_event"];
 
+async function authedFetch(path, options = {}) {
+  await nhost.auth.isAuthenticatedAsync();
+  const token = nhost.auth.getAccessToken();
+  const res = await fetch(`${ACTION_HANDLER_URL}${path}`, {
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+      ...(options.headers || {}),
+    },
+  });
+  const json = await res.json();
+  if (!res.ok) throw new Error(json.message || "Request failed.");
+  return json;
+}
+
 export default function WorkflowBuilderPage({ params }) {
   const router = useRouter();
   const workflowId = params.id;
   const [role, setRole] = useState(null);
   const [wf, setWf] = useState(null);
+  const [steps, setSteps] = useState([]);
+  const [triggers, setTriggers] = useState([]);
+  const [quota, setQuota] = useState(null);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
 
@@ -53,14 +50,22 @@ export default function WorkflowBuilderPage({ params }) {
   const [newTriggerConfig, setNewTriggerConfig] = useState("{}");
 
   useEffect(() => {
-    setRole(localStorage.getItem("current_org_role"));
     load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [workflowId]);
 
-  function load() {
-    gql(GET_WORKFLOW, { id: workflowId })
-      .then((d) => setWf(d.workflows_by_pk))
-      .catch((e) => setError(e.message));
+  async function load() {
+    try {
+      const data = await authedFetch(`/me/workflows/${workflowId}`);
+      setWf(data.workflow);
+      setSteps(data.steps);
+      setTriggers(data.triggers);
+      setQuota(data.quota);
+      setRole(data.role);
+      setError(null);
+    } catch (e) {
+      setError(e.message);
+    }
   }
 
   async function addStep(e) {
@@ -68,8 +73,10 @@ export default function WorkflowBuilderPage({ params }) {
     setError(null);
     try {
       const config = JSON.parse(newStepConfig || "{}");
-      const nextOrder = (wf.steps.at(-1)?.step_order ?? 0) + 1;
-      await gql(ADD_STEP, { workflowId, order: nextOrder, type: newStepType, name: newStepName || newStepType, config });
+      await authedFetch(`/me/workflows/${workflowId}/steps`, {
+        method: "POST",
+        body: JSON.stringify({ type: newStepType, name: newStepName || newStepType, config }),
+      });
       setNewStepName("");
       setNewStepConfig("{}");
       load();
@@ -83,7 +90,10 @@ export default function WorkflowBuilderPage({ params }) {
     setError(null);
     try {
       const config = JSON.parse(newTriggerConfig || "{}");
-      await gql(ADD_TRIGGER, { workflowId, type: newTriggerType, config });
+      await authedFetch(`/me/workflows/${workflowId}/triggers`, {
+        method: "POST",
+        body: JSON.stringify({ type: newTriggerType, config }),
+      });
       load();
     } catch (err) {
       setError(err.message);
@@ -107,15 +117,16 @@ export default function WorkflowBuilderPage({ params }) {
 
   const canEdit = role === "owner" || role === "editor";
   const canRun = role === "owner" || role === "editor";
-  const quota = wf.organization;
 
   return (
     <div>
       <button onClick={() => router.push("/workflows")} style={linkBtn}>← workflows</button>
       <h1 style={{ fontSize: 22, marginTop: 8 }}>{wf.name}</h1>
-      <p style={{ fontSize: 13, opacity: 0.7 }}>
-        quota: {quota.quota_used}/{quota.quota_allowed} · your role: {role}
-      </p>
+      {quota && (
+        <p style={{ fontSize: 13, opacity: 0.7 }}>
+          quota: {quota.quota_used}/{quota.quota_allowed} · your role: {role}
+        </p>
+      )}
       {error && <p style={{ color: "#ff6b6b" }}>{error}</p>}
 
       {canRun && (
@@ -127,7 +138,7 @@ export default function WorkflowBuilderPage({ params }) {
       <section style={{ marginTop: 24 }}>
         <h2 style={{ fontSize: 16 }}>Steps</h2>
         <div style={{ display: "grid", gap: 8 }}>
-          {wf.steps.map((s) => (
+          {steps.map((s) => (
             <div key={s.id} style={card}>
               <div style={{ fontWeight: 600 }}>{s.step_order}. {s.name} <span style={tag}>{s.type}</span></div>
               <pre style={pre}>{JSON.stringify(s.config, null, 2)}</pre>
@@ -156,13 +167,13 @@ export default function WorkflowBuilderPage({ params }) {
       <section style={{ marginTop: 24 }}>
         <h2 style={{ fontSize: 16 }}>Triggers</h2>
         <div style={{ display: "grid", gap: 8 }}>
-          {wf.triggers.map((t) => (
+          {triggers.map((t) => (
             <div key={t.id} style={card}>
               <span style={tag}>{t.type}</span> {t.is_enabled ? "" : "(disabled)"}
               <pre style={pre}>{JSON.stringify(t.config, null, 2)}</pre>
               {t.type === "webhook" && (
                 <p style={{ fontSize: 12, opacity: 0.7 }}>
-                  POST to <code>{`${process.env.NEXT_PUBLIC_ACTION_HANDLER_URL || "<ACTION_HANDLER_URL>"}/triggers/webhook/${workflowId}`}</code> with header <code>x-webhook-secret</code>.
+                  POST to <code>{`${ACTION_HANDLER_URL}/triggers/webhook/${workflowId}`}</code> with header <code>x-webhook-secret</code>.
                 </p>
               )}
             </div>

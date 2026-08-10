@@ -13,23 +13,11 @@ select_permissions:
     permission:
       columns: "*"
       filter:
-        _exists:
-          _table: { schema: public, name: workflow_runs }
-          _where:
-            _and:
-              - id: { _eq: workflow_run_id }
-              - _exists:
-                  _table: { schema: public, name: org_members }
-                  _where:
-                    _and:
-                      - org_id: { _eq: org_id }
-                      - user_id: { _eq: X-Hasura-User-Id }
-# No insert/update/delete for role "user" — same reasoning as workflow_runs.
-# The approval_gate "clear" action is NOT a direct row update by design:
-# it goes through the approveStep Action so the approver's role can be
-# checked at the moment of the decision (a DB permission can only see
-# "is this row updatable", not "is this specific person allowed to
-# unblock this specific paused run right now" — that needs code).
+        workflow_run:
+          organization:
+            members:
+              user_id:
+                _eq: X-Hasura-User-Id
 event_triggers:
   - name: step_runs_notify_dispatch
     definition:
@@ -47,7 +35,3 @@ event_triggers:
     headers:
       - name: x-hasura-admin-secret
         value_from_env: HASURA_GRAPHQL_ADMIN_SECRET
-    # Handler checks the row's workflow_step.type; only acts when it's
-    # 'notify' and status just became 'succeeded' — everything else is a
-    # no-op. This is how the "notify" step type is implemented as an
-    # Event Trigger rather than inline code in the run engine.

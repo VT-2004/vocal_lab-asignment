@@ -1,0 +1,50 @@
+table:
+  name: step_runs
+  schema: public
+object_relationships:
+  - name: workflow_run
+    using:
+      foreign_key_constraint_on: workflow_run_id
+  - name: workflow_step
+    using:
+      foreign_key_constraint_on: workflow_step_id
+select_permissions:
+  - role: user
+    permission:
+      columns: '*'
+      filter:
+        _exists:
+          _table:
+            name: workflow_runs
+            schema: public
+          _where:
+            _and:
+              - id:
+                  _eq: workflow_run_id
+              - _exists:
+                  _table:
+                    name: org_members
+                    schema: public
+                  _where:
+                    _and:
+                      - org_id:
+                          _ceq: org_id
+                      - user_id:
+                          _eq: X-Hasura-User-Id
+event_triggers:
+  - name: step_runs_notify_dispatch
+    definition:
+      enable_manual: false
+      insert:
+        columns: '*'
+      update:
+        columns:
+          - status
+    retry_conf:
+      interval_sec: 5
+      num_retries: 3
+      timeout_sec: 30
+    webhook: '{{ACTION_HANDLER_URL}}/events/notify'
+    headers:
+      - name: x-hasura-admin-secret
+        value_from_env: EVENT_WEBHOOK_ADMIN_SECRET

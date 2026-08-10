@@ -15,11 +15,14 @@ export function useSubscription(query, variables) {
 
     const client = createClient({
       url: WS_URL,
-      connectionParams: () => ({
-        headers: {
-          Authorization: `Bearer ${nhost.auth.getAccessToken()}`,
-        },
-      }),
+      connectionParams: async () => {
+        await nhost.auth.isAuthenticatedAsync();
+        return {
+          headers: {
+            Authorization: `Bearer ${nhost.auth.getAccessToken()}`,
+          },
+        };
+      },
     });
     clientRef.current = client;
 
@@ -28,7 +31,7 @@ export function useSubscription(query, variables) {
       {
         next: (result) => setData(result.data),
         error: (err) => setError(err),
-        complete: () => {},
+        complete: () => { },
       }
     );
 

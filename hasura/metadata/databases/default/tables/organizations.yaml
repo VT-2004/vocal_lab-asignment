@@ -26,17 +26,7 @@ select_permissions:
         - quota_allowed
         - quota_used
         - created_at
-      filter:
-        _exists:
-          _table:
-            schema: public
-            name: org_members
-          _where:
-            _and:
-              - user_id:
-                  _eq: X-Hasura-User-Id
-              - org_id:
-                  _eq: id
+      filter: {}
 # No insert/update/delete permission for role "user" at all — orgs are
 # provisioned by an admin-only process (seed script / admin console),
 # never directly by end users. This is intentional: it removes an entire

@@ -1,26 +1,27 @@
 actions:
-  - name: triggerWorkflowRun
-    definition:
-      kind: synchronous
-      handler: "{{ACTION_HANDLER_URL}}/actions/triggerWorkflowRun"
-      forward_client_headers: true
-      headers:
-        - name: x-hasura-admin-secret
-          value_from_env: HASURA_GRAPHQL_ADMIN_SECRET
-      request_transform:
-        version: 2
-      timeout: 120
-    permissions:
-      - role: user
   - name: approveStep
     definition:
       kind: synchronous
-      handler: "{{ACTION_HANDLER_URL}}/actions/approveStep"
+      handler: '{{ACTION_HANDLER_URL}}/actions/approveStep'
       forward_client_headers: true
       headers:
         - name: x-hasura-admin-secret
-          value_from_env: HASURA_GRAPHQL_ADMIN_SECRET
+          value_from_env: EVENT_WEBHOOK_ADMIN_SECRET
       timeout: 60
+    permissions:
+      - role: user
+  - name: triggerWorkflowRun
+    definition:
+      kind: synchronous
+      handler: '{{ACTION_HANDLER_URL}}/actions/triggerWorkflowRun'
+      forward_client_headers: true
+      headers:
+        - name: x-hasura-admin-secret
+          value_from_env: EVENT_WEBHOOK_ADMIN_SECRET
+      timeout: 120
+      request_transform:
+        template_engine: Kriti
+        version: 2
     permissions:
       - role: user
 custom_types:
@@ -28,15 +29,5 @@ custom_types:
   input_objects: []
   objects:
     - name: TriggerWorkflowRunOutput
-      fields:
-        - name: run_id
-          type: uuid!
-        - name: status
-          type: String!
     - name: ApproveStepOutput
-      fields:
-        - name: step_run_id
-          type: uuid!
-        - name: status
-          type: String!
   scalars: []

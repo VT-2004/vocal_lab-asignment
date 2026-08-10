@@ -1,31 +1,31 @@
 "use client";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { gql } from "../../lib/graphql";
+import { nhost } from "../../lib/nhost";
 
-const MY_ORGS = `
-  query MyOrgs {
-    org_members {
-      role
-      organization {
-        id
-        name
-        quota_used
-        quota_allowed
-      }
-    }
-  }
-`;
+const ACTION_HANDLER_URL = process.env.NEXT_PUBLIC_ACTION_HANDLER_URL || "http://localhost:4000";
 
 export default function OrgsPage() {
   const router = useRouter();
-  const [memberships, setMemberships] = useState(null);
+  const [rows, setRows] = useState(null);
   const [error, setError] = useState(null);
 
   useEffect(() => {
-    gql(MY_ORGS)
-      .then((d) => setMemberships(d.org_members))
-      .catch((e) => setError(e.message));
+    async function load() {
+      try {
+        await nhost.auth.isAuthenticatedAsync();
+        const token = nhost.auth.getAccessToken();
+        const res = await fetch(`${ACTION_HANDLER_URL}/me/organizations`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        const json = await res.json();
+        if (!res.ok) throw new Error(json.message || "Failed to load organizations.");
+        setRows(json.memberships);
+      } catch (e) {
+        setError(e.message);
+      }
+    }
+    load();
   }, []);
 
   function enterOrg(orgId, role) {
@@ -38,15 +38,15 @@ export default function OrgsPage() {
     <div>
       <h1 style={{ fontSize: 22 }}>Your organizations</h1>
       {error && <p style={{ color: "#ff6b6b" }}>{error}</p>}
-      {!memberships && !error && <p>Loading…</p>}
-      {memberships?.length === 0 && (
+      {!rows && !error && <p>Loading…</p>}
+      {rows?.length === 0 && (
         <p style={{ opacity: 0.7 }}>
           You're not a member of any organization yet. Ask an org owner to
           add you via <code>org_members</code>.
         </p>
       )}
       <div style={{ display: "grid", gap: 12, marginTop: 16 }}>
-        {memberships?.map((m) => (
+        {rows?.map((m) => (
           <button
             key={m.organization.id}
             onClick={() => enterOrg(m.organization.id, m.role)}

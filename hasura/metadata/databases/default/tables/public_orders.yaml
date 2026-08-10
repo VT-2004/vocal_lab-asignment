@@ -1,0 +1,32 @@
+table:
+  name: orders
+  schema: public
+select_permissions:
+  - role: user
+    permission:
+      columns: '*'
+      filter:
+        _exists:
+          _table:
+            name: org_members
+            schema: public
+          _where:
+            _and:
+              - org_id:
+                  _ceq: org_id
+              - user_id:
+                  _eq: X-Hasura-User-Id
+event_triggers:
+  - name: orders_database_event_trigger
+    definition:
+      enable_manual: false
+      insert:
+        columns: '*'
+    retry_conf:
+      interval_sec: 5
+      num_retries: 3
+      timeout_sec: 30
+    webhook: '{{ACTION_HANDLER_URL}}/events/database-event'
+    headers:
+      - name: x-hasura-admin-secret
+        value_from_env: EVENT_WEBHOOK_ADMIN_SECRET
