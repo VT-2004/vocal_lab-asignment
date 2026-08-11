@@ -9,6 +9,7 @@ const { webhookTriggerHandler, scheduledDispatchHandler } = require("./routes/sc
 const myOrganizations = require("./routes/myOrgs");
 const { getWorkflow, addStep, addTrigger } = require("./routes/myWorkflow");
 const getRun = require("./routes/myRun");
+const { listWorkflows, createWorkflow } = require("./routes/myWorkflowsList");
 
 const app = express();
 app.use(express.json());
@@ -45,6 +46,8 @@ app.get("/me/workflows/:id", getWorkflow);
 app.post("/me/workflows/:id/steps", addStep);
 app.post("/me/workflows/:id/triggers", addTrigger);
 app.get("/me/runs/:id", getRun);
+app.get("/me/orgs/:orgId/workflows", listWorkflows);
+app.post("/me/orgs/:orgId/workflows", createWorkflow);
 
 app.get("/health", (_req, res) => res.json({ ok: true }));
 

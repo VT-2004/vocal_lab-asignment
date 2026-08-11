@@ -14,7 +14,19 @@ export default function OrgsPage() {
     async function load() {
       try {
         await nhost.auth.isAuthenticatedAsync();
-        const token = nhost.auth.getAccessToken();
+        // Right after signup (as opposed to signin), there can be a brief
+        // window where isAuthenticatedAsync() resolves true but the access
+        // token itself hasn't been issued/stored yet. Retry a few times
+        // rather than sending "Bearer null" and getting a false 401.
+        let token = nhost.auth.getAccessToken();
+        let attempts = 0;
+        while (!token && attempts < 10) {
+          await new Promise((r) => setTimeout(r, 300));
+          token = nhost.auth.getAccessToken();
+          attempts++;
+        }
+        if (!token) throw new Error("Could not establish a session. Try refreshing.");
+
         const res = await fetch(`${ACTION_HANDLER_URL}/me/organizations`, {
           headers: { Authorization: `Bearer ${token}` },
         });
@@ -34,9 +46,17 @@ export default function OrgsPage() {
     router.push("/workflows");
   }
 
+  async function signOut() {
+    await nhost.auth.signOut();
+    router.push("/login");
+  }
+
   return (
     <div>
-      <h1 style={{ fontSize: 22 }}>Your organizations</h1>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+        <h1 style={{ fontSize: 22 }}>Your organizations</h1>
+        <button onClick={signOut} style={linkBtn}>sign out</button>
+      </div>
       {error && <p style={{ color: "#ff6b6b" }}>{error}</p>}
       {!rows && !error && <p>Loading…</p>}
       {rows?.length === 0 && (
@@ -70,3 +90,5 @@ export default function OrgsPage() {
     </div>
   );
 }
+
+const linkBtn = { background: "none", border: "1px solid #2a2f3a", color: "#e6e8ec", borderRadius: 8, padding: "6px 10px", cursor: "pointer" };

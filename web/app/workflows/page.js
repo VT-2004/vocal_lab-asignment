@@ -1,29 +1,25 @@
 "use client";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { gql } from "../../lib/graphql";
+import { nhost } from "../../lib/nhost";
 
-const LIST_WORKFLOWS = `
-  query ListWorkflows($orgId: uuid!) {
-    workflows(where: {org_id: {_eq: $orgId}}, order_by: {created_at: desc}) {
-      id
-      name
-      description
-      steps { id }
-      triggers { id type }
-      runs(order_by: {started_at: desc}, limit: 1) {
-        status
-        started_at
-      }
-    }
-  }
-`;
+const ACTION_HANDLER_URL = process.env.NEXT_PUBLIC_ACTION_HANDLER_URL || "http://localhost:4000";
 
-const CREATE_WORKFLOW = `
-  mutation CreateWorkflow($orgId: uuid!, $name: String!) {
-    insert_workflows_one(object: {org_id: $orgId, name: $name}) { id }
-  }
-`;
+async function authedFetch(path, options = {}) {
+  await nhost.auth.isAuthenticatedAsync();
+  const token = nhost.auth.getAccessToken();
+  const res = await fetch(`${ACTION_HANDLER_URL}${path}`, {
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+      ...(options.headers || {}),
+    },
+  });
+  const json = await res.json();
+  if (!res.ok) throw new Error(json.message || "Request failed.");
+  return json;
+}
 
 export default function WorkflowsPage() {
   const router = useRouter();
@@ -35,19 +31,21 @@ export default function WorkflowsPage() {
 
   useEffect(() => {
     const id = localStorage.getItem("current_org_id");
-    const r = localStorage.getItem("current_org_role");
     if (!id) {
       router.replace("/orgs");
       return;
     }
     setOrgId(id);
-    setRole(r);
     load(id);
   }, [router]);
 
   function load(id) {
-    gql(LIST_WORKFLOWS, { orgId: id })
-      .then((d) => setWorkflows(d.workflows))
+    authedFetch(`/me/orgs/${id}/workflows`)
+      .then((d) => {
+        setWorkflows(d.workflows);
+        setRole(d.role);
+        localStorage.setItem("current_org_role", d.role);
+      })
       .catch((e) => setError(e.message));
   }
 
@@ -55,9 +53,12 @@ export default function WorkflowsPage() {
     e.preventDefault();
     if (!newName.trim()) return;
     try {
-      const d = await gql(CREATE_WORKFLOW, { orgId, name: newName });
+      const d = await authedFetch(`/me/orgs/${orgId}/workflows`, {
+        method: "POST",
+        body: JSON.stringify({ name: newName }),
+      });
       setNewName("");
-      router.push(`/workflows/${d.insert_workflows_one.id}`);
+      router.push(`/workflows/${d.id}`);
     } catch (err) {
       setError(err.message);
     }
@@ -96,8 +97,8 @@ export default function WorkflowsPage() {
           >
             <div style={{ fontWeight: 600 }}>{w.name}</div>
             <div style={{ fontSize: 13, opacity: 0.7 }}>
-              {w.steps.length} steps · {w.triggers.map((t) => t.type).join(", ") || "no triggers"} ·
-              {" "}last run: {w.runs[0]?.status ?? "never"}
+              {w.step_count} steps · {w.trigger_types.join(", ") || "no triggers"} ·
+              {" "}last run: {w.last_run_status ?? "never"}
             </div>
           </div>
         ))}
